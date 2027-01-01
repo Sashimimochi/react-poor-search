@@ -1,9 +1,10 @@
 const path = require('path');
-const HtmlWebpackPlugin = require('html-webpack-plugin');
-// HTMLファイルのビルド設定
-const htmlWebpackPlugin = new HtmlWebpackPlugin({
-    template: path.join(__dirname, 'examples/src/index.html'),
-    filename: './index.html'
+const CopyPlugin = require('copy-webpack-plugin');
+// デモ用HTMLをdistへコピーする設定
+const copyPlugin = new CopyPlugin({
+    patterns: [
+        { from: path.join(__dirname, 'examples/src/index.html'), to: './index.html' }
+    ]
 });
 module.exports = {
     // 依存関係解決の起点となる資産を指定します。
@@ -26,7 +27,7 @@ module.exports = {
         path: path.join(__dirname, "examples/dist"),
         filename: "bundle.js"
     },
-    plugins: [htmlWebpackPlugin],
+    plugins: [copyPlugin],
     resolve: {
         extensions: ['.js', '.jsx']
     },
