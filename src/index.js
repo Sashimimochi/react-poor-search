@@ -1,10 +1,8 @@
 import React from 'react';
 import { read, utils } from 'xlsx';
 import './styles.css';
-import { distance } from 'fastest-levenshtein';
-import { trigram } from 'n-gram';
+import { DEFAULT_THRESHOLD, searchDocuments, tokenizeText } from './search';
 
-const DEFAULT_THRESHOLD = 1;
 const DEFAULT_KEYS = ['検索対象を選ぶ'];
 
 class ReactPoorSearch extends React.Component {
@@ -41,7 +39,13 @@ class ReactPoorSearch extends React.Component {
 
         this.setState((prevState) => ({
             searchKeyword,
-            hitItems: this.searchDocs(searchKeyword, prevState),
+            hitItems: searchDocuments({
+                tokenizedExcelData: prevState.tokenizedExcelData,
+                excelData: prevState.excelData,
+                keyword: searchKeyword,
+                searchTarget: prevState.searchTarget,
+                threshold: prevState.threshold,
+            }),
         }));
     }
 
@@ -56,7 +60,13 @@ class ReactPoorSearch extends React.Component {
 
             return {
                 searchTarget,
-                hitItems: this.searchDocs(prevState.searchKeyword, nextState),
+                hitItems: searchDocuments({
+                    tokenizedExcelData: nextState.tokenizedExcelData,
+                    excelData: nextState.excelData,
+                    keyword: prevState.searchKeyword,
+                    searchTarget: nextState.searchTarget,
+                    threshold: nextState.threshold,
+                }),
             };
         });
     }
@@ -96,7 +106,13 @@ class ReactPoorSearch extends React.Component {
                     keys: keys.length > 0 ? keys : DEFAULT_KEYS,
                     searchTarget,
                     tokenizedExcelData,
-                    hitItems: this.searchDocs(prevState.searchKeyword, nextState),
+                    hitItems: searchDocuments({
+                        tokenizedExcelData: nextState.tokenizedExcelData,
+                        excelData: nextState.excelData,
+                        keyword: prevState.searchKeyword,
+                        searchTarget: nextState.searchTarget,
+                        threshold: nextState.threshold,
+                    }),
                 };
             });
         });
@@ -111,7 +127,7 @@ class ReactPoorSearch extends React.Component {
 
     tokenizeDocument(doc, keys) {
         return keys.reduce((tokenizedDoc, key) => {
-            tokenizedDoc[key] = this.tokenizeText(doc[key]);
+            tokenizedDoc[key] = tokenizeText(doc[key]);
             return tokenizedDoc;
         }, {});
     }
@@ -120,42 +136,6 @@ class ReactPoorSearch extends React.Component {
         return this.state.keys.map((key) => (
             <option value={key} key={key}>{key}</option>
         ));
-    }
-
-    searchDocs(keyword, state = this.state) {
-        const keywords = this.tokenizeText(keyword);
-
-        if (keywords.length === 0 || !state.searchTarget) {
-            return [];
-        }
-
-        return state.tokenizedExcelData
-            .map((doc, index) => ({
-                index,
-                score: this.calculateDocumentScore(doc[state.searchTarget], keywords),
-            }))
-            .filter(({ score }) => score <= state.threshold)
-            .sort((a, b) => a.score - b.score)
-            .map(({ index }) => state.excelData[index]);
-    }
-
-    calculateDocumentScore(targetTokens = [], keywordTokens) {
-        const distances = [];
-
-        keywordTokens.forEach((keywordToken) => {
-            targetTokens.forEach((targetToken) => {
-                distances.push(distance(targetToken, keywordToken));
-            });
-        });
-
-        return this.calcMin(distances);
-    }
-
-    calcMin(list) {
-        if (list.length === 0) {
-            return Infinity;
-        }
-        return list.reduce((a, b) => Math.min(a, b));
     }
 
     renderTableCell(item) {
@@ -195,23 +175,6 @@ class ReactPoorSearch extends React.Component {
                 </tbody>
             </table>
         );
-    }
-
-    tokenizeText(text) {
-        const normalizedText = this.normalizeText(text);
-        if (normalizedText.length === 0) {
-            return [];
-        }
-
-        const tokens = trigram(normalizedText);
-        return tokens.length > 0 ? tokens : [normalizedText];
-    }
-
-    normalizeText(text) {
-        if (text === null || typeof text === 'undefined') {
-            return '';
-        }
-        return String(text).toLowerCase();
     }
 
     render() {
