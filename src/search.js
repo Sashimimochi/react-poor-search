@@ -12,6 +12,16 @@ export const MATCH_TIER = {
     FUZZY: 4, // 曖昧検索
 };
 
+// 検索方法。UIから指定する。allはすべての段を強い順に調べる。
+export const SEARCH_MODE = {
+    ALL: 'all',
+    EXACT: 'exact',
+    PREFIX: 'prefix',
+    SUFFIX: 'suffix',
+    SUBSTRING: 'substring',
+    FUZZY: 'fuzzy',
+};
+
 // 検索対象のテキストを正規化する（小文字化）。null/undefinedは空文字にする。
 export function normalizeText(text) {
     if (text === null || typeof text === 'undefined') {
@@ -48,36 +58,38 @@ export function fuzzyDistance(targetTokens = [], keywordTokens) {
 }
 
 // 1件のセルに対するマッチを判定する。マッチしないときはnullを返す。
-// 完全一致・前方一致・後方一致・部分一致の順に調べ、どれにも当てはまらないときだけ曖昧検索（編集距離）を使う。
-export function matchCell(targetText, keyword, targetTokens, keywordTokens, threshold) {
+// modeがallのときは完全一致・前方一致・後方一致・部分一致の順に調べ、どれにも当てはまらないときだけ曖昧検索（編集距離）を使う。
+// modeが単独の検索方法のときは、その方法だけをチェックする。
+export function matchCell(targetText, keyword, targetTokens, keywordTokens, threshold, mode = SEARCH_MODE.ALL) {
     const normalizedTarget = normalizeText(targetText);
     const normalizedKeyword = normalizeText(keyword);
 
     if (normalizedKeyword.length === 0) {
         return null;
     }
-    if (normalizedTarget === normalizedKeyword) {
+    if ((mode === SEARCH_MODE.ALL || mode === SEARCH_MODE.EXACT) && normalizedTarget === normalizedKeyword) {
         return { tier: MATCH_TIER.EXACT, score: 0 };
     }
-    if (normalizedTarget.startsWith(normalizedKeyword)) {
+    if ((mode === SEARCH_MODE.ALL || mode === SEARCH_MODE.PREFIX) && normalizedTarget.startsWith(normalizedKeyword)) {
         return { tier: MATCH_TIER.PREFIX, score: 0 };
     }
-    if (normalizedTarget.endsWith(normalizedKeyword)) {
+    if ((mode === SEARCH_MODE.ALL || mode === SEARCH_MODE.SUFFIX) && normalizedTarget.endsWith(normalizedKeyword)) {
         return { tier: MATCH_TIER.SUFFIX, score: 0 };
     }
-    if (normalizedTarget.includes(normalizedKeyword)) {
+    if ((mode === SEARCH_MODE.ALL || mode === SEARCH_MODE.SUBSTRING) && normalizedTarget.includes(normalizedKeyword)) {
         return { tier: MATCH_TIER.SUBSTRING, score: 0 };
     }
-
-    const score = fuzzyDistance(targetTokens, keywordTokens);
-    if (score <= threshold) {
-        return { tier: MATCH_TIER.FUZZY, score };
+    if (mode === SEARCH_MODE.ALL || mode === SEARCH_MODE.FUZZY) {
+        const score = fuzzyDistance(targetTokens, keywordTokens);
+        if (score <= threshold) {
+            return { tier: MATCH_TIER.FUZZY, score };
+        }
     }
     return null;
 }
 
 // ドキュメント群を検索する。段の順に並べ、同じ段では元の行順を保つ（曖昧検索だけ距離順）。
-export function searchDocuments({ tokenizedExcelData, excelData, keyword, searchTarget, threshold = DEFAULT_THRESHOLD }) {
+export function searchDocuments({ tokenizedExcelData, excelData, keyword, searchTarget, threshold = DEFAULT_THRESHOLD, mode = SEARCH_MODE.ALL }) {
     const keywordTokens = tokenizeText(keyword);
 
     if (keywordTokens.length === 0 || !searchTarget) {
@@ -86,7 +98,7 @@ export function searchDocuments({ tokenizedExcelData, excelData, keyword, search
 
     const matched = [];
     tokenizedExcelData.forEach((doc, index) => {
-        const result = matchCell(excelData[index][searchTarget], keyword, doc[searchTarget], keywordTokens, threshold);
+        const result = matchCell(excelData[index][searchTarget], keyword, doc[searchTarget], keywordTokens, threshold, mode);
         if (result !== null) {
             matched.push({ index, tier: result.tier, score: result.score });
         }

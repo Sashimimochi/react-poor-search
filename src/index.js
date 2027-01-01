@@ -1,9 +1,18 @@
 import React from 'react';
 import { read, utils } from 'xlsx';
 import './styles.css';
-import { DEFAULT_THRESHOLD, searchDocuments, tokenizeText } from './search';
+import { DEFAULT_THRESHOLD, SEARCH_MODE, searchDocuments, tokenizeText } from './search';
 
 const DEFAULT_KEYS = ['検索対象を選ぶ'];
+
+const SEARCH_MODE_OPTIONS = [
+    { value: SEARCH_MODE.ALL, label: 'すべて' },
+    { value: SEARCH_MODE.EXACT, label: '完全一致' },
+    { value: SEARCH_MODE.PREFIX, label: '前方一致' },
+    { value: SEARCH_MODE.SUFFIX, label: '後方一致' },
+    { value: SEARCH_MODE.SUBSTRING, label: '部分一致' },
+    { value: SEARCH_MODE.FUZZY, label: '曖昧検索' },
+];
 
 class ReactPoorSearch extends React.Component {
     constructor(props) {
@@ -16,6 +25,7 @@ class ReactPoorSearch extends React.Component {
             excelData: [],
             searchKeyword: '',
             searchTarget: '',
+            searchMode: SEARCH_MODE.ALL,
             keys: DEFAULT_KEYS,
             tokenizedExcelData: [],
             threshold: this.getInitialThreshold(props),
@@ -24,6 +34,7 @@ class ReactPoorSearch extends React.Component {
         this.handleChange = this.handleChange.bind(this);
         this.handleReadFile = this.handleReadFile.bind(this);
         this.handleSearchTargetChange = this.handleSearchTargetChange.bind(this);
+        this.handleSearchModeChange = this.handleSearchModeChange.bind(this);
         this.handleTriggerReadFile = this.handleTriggerReadFile.bind(this);
     }
 
@@ -45,8 +56,32 @@ class ReactPoorSearch extends React.Component {
                 keyword: searchKeyword,
                 searchTarget: prevState.searchTarget,
                 threshold: prevState.threshold,
+                mode: prevState.searchMode,
             }),
         }));
+    }
+
+    handleSearchModeChange(event) {
+        const searchMode = event.target.value;
+
+        this.setState((prevState) => {
+            const nextState = {
+                ...prevState,
+                searchMode,
+            };
+
+            return {
+                searchMode,
+                hitItems: searchDocuments({
+                    tokenizedExcelData: nextState.tokenizedExcelData,
+                    excelData: nextState.excelData,
+                    keyword: prevState.searchKeyword,
+                    searchTarget: nextState.searchTarget,
+                    threshold: nextState.threshold,
+                    mode: nextState.searchMode,
+                }),
+            };
+        });
     }
 
     handleSearchTargetChange(event) {
@@ -66,6 +101,7 @@ class ReactPoorSearch extends React.Component {
                     keyword: prevState.searchKeyword,
                     searchTarget: nextState.searchTarget,
                     threshold: nextState.threshold,
+                    mode: nextState.searchMode,
                 }),
             };
         });
@@ -112,6 +148,7 @@ class ReactPoorSearch extends React.Component {
                         keyword: prevState.searchKeyword,
                         searchTarget: nextState.searchTarget,
                         threshold: nextState.threshold,
+                        mode: nextState.searchMode,
                     }),
                 };
             });
@@ -135,6 +172,12 @@ class ReactPoorSearch extends React.Component {
     selectMenu() {
         return this.state.keys.map((key) => (
             <option value={key} key={key}>{key}</option>
+        ));
+    }
+
+    selectSearchMode() {
+        return SEARCH_MODE_OPTIONS.map((option) => (
+            <option value={option.value} key={option.value}>{option.label}</option>
         ));
     }
 
@@ -187,6 +230,15 @@ class ReactPoorSearch extends React.Component {
                         className="styled-select"
                     >
                         {this.selectMenu()}
+                    </select>
+                </div>
+                <div className="">
+                    <select
+                        value={this.state.searchMode}
+                        onChange={this.handleSearchModeChange}
+                        className="styled-select"
+                    >
+                        {this.selectSearchMode()}
                     </select>
                 </div>
                 <form action="">
