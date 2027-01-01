@@ -1,11 +1,18 @@
 import React from 'react';
 import { read, utils } from 'xlsx';
 import './styles.css';
-import { distance } from 'fastest-levenshtein';
-import { trigram } from 'n-gram';
+import { DEFAULT_THRESHOLD, SEARCH_MODE, searchDocuments, tokenizeText } from './search';
 
-const DEFAULT_THRESHOLD = 1;
 const DEFAULT_KEYS = ['検索対象を選ぶ'];
+
+const SEARCH_MODE_OPTIONS = [
+    { value: SEARCH_MODE.ALL, label: 'すべて' },
+    { value: SEARCH_MODE.EXACT, label: '完全一致' },
+    { value: SEARCH_MODE.PREFIX, label: '前方一致' },
+    { value: SEARCH_MODE.SUFFIX, label: '後方一致' },
+    { value: SEARCH_MODE.SUBSTRING, label: '部分一致' },
+    { value: SEARCH_MODE.FUZZY, label: '曖昧検索' },
+];
 
 class ReactPoorSearch extends React.Component {
     constructor(props) {
@@ -18,6 +25,7 @@ class ReactPoorSearch extends React.Component {
             excelData: [],
             searchKeyword: '',
             searchTarget: '',
+            searchMode: SEARCH_MODE.ALL,
             keys: DEFAULT_KEYS,
             tokenizedExcelData: [],
             threshold: this.getInitialThreshold(props),
@@ -26,6 +34,7 @@ class ReactPoorSearch extends React.Component {
         this.handleChange = this.handleChange.bind(this);
         this.handleReadFile = this.handleReadFile.bind(this);
         this.handleSearchTargetChange = this.handleSearchTargetChange.bind(this);
+        this.handleSearchModeChange = this.handleSearchModeChange.bind(this);
         this.handleTriggerReadFile = this.handleTriggerReadFile.bind(this);
     }
 
@@ -41,8 +50,38 @@ class ReactPoorSearch extends React.Component {
 
         this.setState((prevState) => ({
             searchKeyword,
-            hitItems: this.searchDocs(searchKeyword, prevState),
+            hitItems: searchDocuments({
+                tokenizedExcelData: prevState.tokenizedExcelData,
+                excelData: prevState.excelData,
+                keyword: searchKeyword,
+                searchTarget: prevState.searchTarget,
+                threshold: prevState.threshold,
+                mode: prevState.searchMode,
+            }),
         }));
+    }
+
+    handleSearchModeChange(event) {
+        const searchMode = event.target.value;
+
+        this.setState((prevState) => {
+            const nextState = {
+                ...prevState,
+                searchMode,
+            };
+
+            return {
+                searchMode,
+                hitItems: searchDocuments({
+                    tokenizedExcelData: nextState.tokenizedExcelData,
+                    excelData: nextState.excelData,
+                    keyword: prevState.searchKeyword,
+                    searchTarget: nextState.searchTarget,
+                    threshold: nextState.threshold,
+                    mode: nextState.searchMode,
+                }),
+            };
+        });
     }
 
     handleSearchTargetChange(event) {
@@ -56,7 +95,14 @@ class ReactPoorSearch extends React.Component {
 
             return {
                 searchTarget,
-                hitItems: this.searchDocs(prevState.searchKeyword, nextState),
+                hitItems: searchDocuments({
+                    tokenizedExcelData: nextState.tokenizedExcelData,
+                    excelData: nextState.excelData,
+                    keyword: prevState.searchKeyword,
+                    searchTarget: nextState.searchTarget,
+                    threshold: nextState.threshold,
+                    mode: nextState.searchMode,
+                }),
             };
         });
     }
@@ -96,7 +142,14 @@ class ReactPoorSearch extends React.Component {
                     keys: keys.length > 0 ? keys : DEFAULT_KEYS,
                     searchTarget,
                     tokenizedExcelData,
-                    hitItems: this.searchDocs(prevState.searchKeyword, nextState),
+                    hitItems: searchDocuments({
+                        tokenizedExcelData: nextState.tokenizedExcelData,
+                        excelData: nextState.excelData,
+                        keyword: prevState.searchKeyword,
+                        searchTarget: nextState.searchTarget,
+                        threshold: nextState.threshold,
+                        mode: nextState.searchMode,
+                    }),
                 };
             });
         });
@@ -111,7 +164,7 @@ class ReactPoorSearch extends React.Component {
 
     tokenizeDocument(doc, keys) {
         return keys.reduce((tokenizedDoc, key) => {
-            tokenizedDoc[key] = this.tokenizeText(doc[key]);
+            tokenizedDoc[key] = tokenizeText(doc[key]);
             return tokenizedDoc;
         }, {});
     }
@@ -122,40 +175,10 @@ class ReactPoorSearch extends React.Component {
         ));
     }
 
-    searchDocs(keyword, state = this.state) {
-        const keywords = this.tokenizeText(keyword);
-
-        if (keywords.length === 0 || !state.searchTarget) {
-            return [];
-        }
-
-        return state.tokenizedExcelData
-            .map((doc, index) => ({
-                index,
-                score: this.calculateDocumentScore(doc[state.searchTarget], keywords),
-            }))
-            .filter(({ score }) => score <= state.threshold)
-            .sort((a, b) => a.score - b.score)
-            .map(({ index }) => state.excelData[index]);
-    }
-
-    calculateDocumentScore(targetTokens = [], keywordTokens) {
-        const distances = [];
-
-        keywordTokens.forEach((keywordToken) => {
-            targetTokens.forEach((targetToken) => {
-                distances.push(distance(targetToken, keywordToken));
-            });
-        });
-
-        return this.calcMin(distances);
-    }
-
-    calcMin(list) {
-        if (list.length === 0) {
-            return Infinity;
-        }
-        return list.reduce((a, b) => Math.min(a, b));
+    selectSearchMode() {
+        return SEARCH_MODE_OPTIONS.map((option) => (
+            <option value={option.value} key={option.value}>{option.label}</option>
+        ));
     }
 
     renderTableCell(item) {
@@ -197,23 +220,6 @@ class ReactPoorSearch extends React.Component {
         );
     }
 
-    tokenizeText(text) {
-        const normalizedText = this.normalizeText(text);
-        if (normalizedText.length === 0) {
-            return [];
-        }
-
-        const tokens = trigram(normalizedText);
-        return tokens.length > 0 ? tokens : [normalizedText];
-    }
-
-    normalizeText(text) {
-        if (text === null || typeof text === 'undefined') {
-            return '';
-        }
-        return String(text).toLowerCase();
-    }
-
     render() {
         return (
             <div>
@@ -224,6 +230,15 @@ class ReactPoorSearch extends React.Component {
                         className="styled-select"
                     >
                         {this.selectMenu()}
+                    </select>
+                </div>
+                <div className="">
+                    <select
+                        value={this.state.searchMode}
+                        onChange={this.handleSearchModeChange}
+                        className="styled-select"
+                    >
+                        {this.selectSearchMode()}
                     </select>
                 </div>
                 <form action="">
